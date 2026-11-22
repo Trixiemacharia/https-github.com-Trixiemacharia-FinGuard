@@ -3,18 +3,30 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
 fintech/.env
 fintech/private/
 fintech/private_media/
 fintech/var/
 fintech/dump.rdb
 fintech/celerybeat-schedule*
-
 # Frontend
 frontend/node_modules/
 frontend/dist/
 frontend/.env
-
 # OS / editor
 .DS_Store
 .vscode/
+.env
+private/
+private_media/
+var/
+*.pyc
+dump.rdb
+celerybeat-schedule*
+
+__pycache__/
+*.pyc
+dump.rdb
+celerybeat-schedule*
+.env
