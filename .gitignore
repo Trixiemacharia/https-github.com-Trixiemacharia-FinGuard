@@ -30,3 +30,4 @@ __pycache__/
 dump.rdb
 celerybeat-schedule*
 .env
+.env.example
