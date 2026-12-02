@@ -106,8 +106,13 @@ def _redis_database_url(base_url, database):
 CACHE_REDIS_URL = config('CACHE_REDIS_URL', default=_redis_database_url(REDIS_URL, 1))
 CHANNEL_REDIS_URL = config('CHANNEL_REDIS_URL', default=_redis_database_url(REDIS_URL, 2))
 ASGI_APPLICATION = "fintech.asgi.application"
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_REDIS_URL}}
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [CHANNEL_REDIS_URL]}}}
+LOCAL_SERVICES = config('LOCAL_SERVICES', default=DEBUG, cast=bool)
+if LOCAL_SERVICES:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "finguard-local"}}
+    CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+else:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": CACHE_REDIS_URL}}
+    CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [CHANNEL_REDIS_URL]}}}
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
@@ -154,16 +159,19 @@ WSGI_APPLICATION = 'fintech.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME':config('DB_NAME'),
-        'USER': config('DB_USER'),
-        'PASSWORD': config('DB_PASSWORD'),
-        'HOST': config('DB_HOST'),
-        'PORT': config('DB_PORT'),
+if config('DB_ENGINE', default='mysql').strip().lower() == 'sqlite':
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': config('DB_SQLITE_PATH', default=str(BASE_DIR / 'db.sqlite3'))}}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': config('DB_NAME'),
+            'USER': config('DB_USER'),
+            'PASSWORD': config('DB_PASSWORD'),
+            'HOST': config('DB_HOST'),
+            'PORT': config('DB_PORT'),
+        }
     }
-}
 
 AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
@@ -227,8 +235,8 @@ FRONTEND_URL = config("FRONTEND_URL")
 SOCIALACCOUNT_PROVIDERS = {
     'google': {
         'APP':{
-            "client_id": config("GOOGLE_OAUTH_CLIENT_ID"),
-            "secret": config("GOOGLE_OAUTH_CLIENT_SECRET"),
+            "client_id": config("GOOGLE_OAUTH_CLIENT_ID", default=""),
+            "secret": config("GOOGLE_OAUTH_CLIENT_SECRET", default=""),
         },
         'SCOPE': [
             'profile',
@@ -301,6 +309,7 @@ CELERY_BEAT_SCHEDULE = {
 
 CELERY_BROKER_URL = config("CELERY_BROKER_URL", default=_redis_database_url(REDIS_URL, 0))
 CELERY_RESULT_BACKEND = config("CELERY_RESULT_BACKEND", default=CELERY_BROKER_URL)
+CELERY_TASK_ALWAYS_EAGER = LOCAL_SERVICES
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
