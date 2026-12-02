@@ -22,7 +22,10 @@ export function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [eventCount, setEventCount] = useState(0);
-  const live = useLiveEvents({ enabled: true, onEvent: () => { setNewEvents((n) => n + 1); setEventCount((n) => n + 1); } });
+  const live = useLiveEvents({ enabled: true, onEvent: (event) => {
+    setNewEvents((n) => n + 1); setEventCount((n) => n + 1);
+    window.dispatchEvent(new CustomEvent('finguard:customer-event', { detail: event }));
+  } });
   const title = location.pathname === '/transactions' ? 'Payments' : location.pathname === '/payments' ? 'Payments' : location.pathname.startsWith('/wallet') || location.pathname.startsWith('/security') || location.pathname === '/fraud' || location.pathname === '/notifications' ? 'Security' : links.find((link) => link.to === location.pathname)?.label || 'FinGuard';
   const close = () => setOpen(false);
   return <div className="app-shell">

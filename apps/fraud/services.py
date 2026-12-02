@@ -2,6 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.wallets import services as wallet_services
+from apps.wallets.customer_messaging import customer_notice
 
 from . import events, recorder
 from .models import AuditLog, FraudCase, FraudReview, OutboxEvent
@@ -53,9 +54,11 @@ def review_case(*, case_id, analyst, decision: str, reason: str) -> FraudCase:
     if approve:
         recorder.notify_completed(txn)  # sender balance update + recipient "money received"
     else:
+        notice = customer_notice(txn)
         events.emit(
             audience=Aud.CUSTOMER, user_id=txn.sender_wallet.user_id, event_type="transaction.rejected",
-            payload={"reference": txn.reference, "status": txn.status, "balance": format(txn.sender_wallet.balance, ".2f")},
+            payload={"reference": txn.reference, "status": txn.status, "balance": format(txn.sender_wallet.balance, ".2f"),
+                     "customer_notice": notice},
         )
     events.emit(
         audience=Aud.ANALYST, event_type="fraud.review.completed",

@@ -154,3 +154,5 @@
   .topbar-back span{display:none}
   .topbar-back{padding:7px 9px;margin-right:8px}
 }
+
+.customer-fraud-notice{color:#3f806b;background:#f3faf7;border-color:#cfe9dd;align-items:flex-start}.customer-fraud-notice>div{flex:1}.customer-fraud-notice>div>strong{font-size:13px;color:#315e50}.customer-fraud-notice p{font-size:12px;color:#526b64;margin:7px 0}.customer-fraud-notice .status-pill{display:inline-flex;margin:3px 0 7px}.notice-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:12px}.notice-actions>p,.notice-actions>small{flex-basis:100%}.notice-actions>small{font-size:10px;color:#82918c}.notice-actions .primary-button,.notice-actions .secondary-button{font-size:11px}

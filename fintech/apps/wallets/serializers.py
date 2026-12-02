@@ -2,6 +2,7 @@ from django.db import IntegrityError
 from rest_framework import serializers
 
 from .conf import wallet_conf as conf
+from .customer_messaging import customer_notice
 from .models import Beneficiary, Transaction, Wallet
 from .utils import mask_name
 
@@ -77,10 +78,11 @@ class TransactionSerializer(serializers.ModelSerializer):
 
     direction = serializers.SerializerMethodField()
     counterparty = serializers.SerializerMethodField()
+    customer_notice = serializers.SerializerMethodField()
 
     class Meta:
         model = Transaction
-        fields = ["id", "reference", "type", "direction", "counterparty", "amount", "currency", "status", "description", "created_at"]
+        fields = ["id", "reference", "type", "direction", "counterparty", "amount", "currency", "status", "description", "created_at", "customer_notice"]
 
     def get_direction(self, obj):
         return "credit" if obj.receiver_wallet_id == self.context["wallet"].pk else "debit"
@@ -90,3 +92,6 @@ class TransactionSerializer(serializers.ModelSerializer):
         if other is None:
             return None
         return {"account_number": other.account_number, "name": mask_name(other.user)}
+
+    def get_customer_notice(self, obj):
+        return customer_notice(obj)

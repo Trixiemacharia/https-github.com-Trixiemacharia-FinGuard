@@ -1,52 +1,54 @@
 # FinGuard virtual demo
 
-## Pre-flight (before the call)
+## Demo-day pre-flight checklist
 
-- Use a local **demo/dev database** with `DEBUG=True`; start MySQL, Redis, Daphne on `:8000`, a Celery worker, and the Vite frontend on `:5173`.
-- In a backend terminal, activate `../venv/bin/activate` before invoking management commands.
-- In `fintech/`, start Daphne with `daphne -b 127.0.0.1 -p 8000 fintech.asgi:application`; start the worker with `celery -A fintech worker -l info`; in `frontend/`, start `npm run dev`.
-- Run `../scripts/reset_demo.sh` from `fintech/` (or `./scripts/reset_demo.sh` from the repository root). Run it on the demo day so beneficiary ages and risk windows line up with the live run. It refuses unsafe DB settings and checks Redis, DB, Daphne, and Celery before flushing.
-- Open two browser profiles side by side: customer at `http://localhost:5173/login`, analyst at `http://localhost:5173/login`. Sign in with `wanjiku@demo.finguard.test` and `analyst@demo.finguard.test`, password `Demo#1234` for both.
-- Turn off desktop notifications and silence other app alerts. Keep a backup screen recording ready.
-- The scammer is deliberately not saved in the seeded customer beneficiaries. For the live flow, add Quick Verify as a beneficiary immediately before Scenario 2: in the analyst profile open Django admin, go to **Wallets → Wallets**, locate the wallet for `scammer`, and copy its account number. In the customer profile use **Wallet → Beneficiaries → Add beneficiary**, paste that number, and save it as `Quick Verify`. This is a current UI requirement: transfers can only be sent to saved beneficiaries. Its age starts at this point.
+- [ ] Start MySQL using a dedicated demo/dev database, Redis, Daphne at `127.0.0.1:8000`, Celery (`celery -A fintech worker -l info`), and Vite (`cd frontend && npm run dev`). Set `DEBUG=True`; configure DB credentials and optional `SUPPORT_EMAIL` / `SUPPORT_PHONE` in the local environment. Do not use a production database.
+- [ ] Activate the backend environment (`source venv/bin/activate`) and run `./scripts/reset_demo.sh` from the repository root. Expected checks: safe demo DB, Django DB check, Redis reachable, Daphne reachable, Celery worker reachable, then migrations and demo seed credentials. The reset script requires `DEBUG=True` and a database name containing `demo` or `dev`; it checks DB, Redis, Daphne and Celery before flushing.
+- [ ] From `fintech/`, run `python ../manage.py rehearse_demo --dry-run`. Expected outcomes: COMPLETE **0**, HOLD **55**, BLOCK **95**, followed by rollback confirmation. This checks the current data without keeping transfers or firing post-commit outbox delivery. The ordinary command consumes the data.
+- [ ] Open separate browser profiles at `http://localhost:5173/login`: customer `wanjiku@demo.finguard.test` and analyst `analyst@demo.finguard.test`; both use `Demo#1234`. Have customer Transactions and analyst Fraud monitoring ready.
+- [ ] If WebSocket updates fail, check Redis/Daphne, refresh both profiles, use Notifications REST replay, and manually refresh Transactions and the analyst queue. If Celery is down, outbox delivery attempts inline WebSocket push; if that also fails, REST refresh is the fallback. Keep the backup screen recording ready.
 
 ## Three to four minute run-through
 
-1. **Customer overview (25 seconds).** Sign in as Wanjiku. Point out the KSh **43,000.00** balance, then open **Payments → Transactions** and scroll through salary, rent, electricity tokens, Naivas groceries, airtime, and family transfers.
-2. **Scenario 1 — ordinary transfer (30 seconds).** In **Transactions → Send money**, select **Mum**, enter **1500**, description **Family support**, and submit. Confirm the transfer dialog. The audience should see a completed transaction, score **0**, and balance **KSh 41,500.00**. Its margins are 30 points from review and 70 from block.
-3. **Scenario 2 — hold (40 seconds).** Add Quick Verify as described above. Select it, enter **40000**, description **URGENT: verify your account**, and submit. Expected status `pending_review`, score **55**, flags **NEW_BENEFICIARY** and **DRAIN_WALLET**. The margins are 25 above the review cutoff and 15 below the block cutoff. The description is narrative only; it does not affect scoring. Show the pending status and current generic review banner. On the analyst profile open **Fraud monitoring**; when the new-case banner appears click **Refresh queue**, select the newest case, choose **Reject**, and enter **Recipient could not be verified**. Confirm. This returns the KSh 40,000 hold to Wanjiku; the notification feed receives a rejected event. Refresh **Transactions** to see the resolved status and restored balance.
-4. **Scenario 3 — block (55 seconds).** Wanjiku's balance is now **KSh 41,500.00**. Make three quick transfers to **Mum**, each amount **10**, descriptions **Demo velocity check 1**, **Demo velocity check 2**, and **Demo velocity check 3**. All three complete. Together with Scenario 1 and the held/rejected attempt, they put five attempts inside the 10-minute velocity window. Then send **41000** to **Quick Verify**, description **URGENT: verify your account**. It leaves only KSh 470 if it were allowed, so `DRAIN_WALLET` joins **VELOCITY** and **NEW_BENEFICIARY**. Expected status `rejected`, score **95** (25 points above block cutoff); no funds move. The server computes and stores the exact score at request time.
-5. **Audit record (30 seconds).** Copy the case reference from the analyst case dialog. From a terminal in `fintech/`, run `python ../manage.py show_demo_audit <CASE_REFERENCE>` and show the output. It lists append-only `risk.assessed`, `transfer.pending_review`, `case.opened`, and review decision rows for the hold. The existing review service currently records the reject action as `case.rejectd` (a spelling defect); the case and FraudReview status are correctly `rejected`.
+Reset the dataset on the demo day. Scores depend on the date, seeded transaction timestamps, rolling history and the current risk windows.
 
-The same sequence can be checked from `fintech/` with `python ../manage.py rehearse_demo --dry-run` (runs the services and rolls back) or `python ../manage.py rehearse_demo` (destructive; consumes the scenario). The rehearsed values above are stored in `apps/wallets/management/commands/rehearse_demo.py`.
+1. **Overview — about 20 seconds.** Sign in as Wanjiku. Point out the seeded **KSh 43,000.00** balance, then open **Transactions** and identify salary, rent, electricity tokens, groceries, airtime and family payments.
+2. **COMPLETE — about 25 seconds.** In **Transactions → Send money**, select **Mum**, enter amount **1500**, description **Family support**, then submit and confirm. Expected: **Completed**, score **0**, balance **KSh 41,500.00**. Margin: 30 below review cutoff 30 and 70 below block cutoff 70.
+3. **HOLD — about 45–55 seconds.** In analyst admin, locate the `scammer` wallet and copy its account number. In the customer profile, add it under **Wallet → Beneficiaries** as **Quick Verify**. This beneficiary is deliberately not seeded so its age is under 24 hours at send time. Select it, enter **40000**, description **URGENT: verify your account**, and confirm. Expected: **Pending review**, score **55**; margin 25 above review cutoff and 15 below block cutoff. The customer sees “We paused this transfer to protect you”, “This recipient is new to you.” and “KSh 40,000.00 is set aside from your available balance. The recipient has not received it.” Show the held amount and Pending review. In analyst Fraud monitoring, open the newest case, choose **Reject**, enter **Recipient could not be verified**, and confirm. The customer sees that the held amount was returned and nothing was sent; balance and history update live.
+4. **BLOCK — about 55–70 seconds (longer than the 45-second target).** After rejecting the hold, balance is **KSh 41,500.00**. Send three transfers to **Mum**, each amount **10**, descriptions **Demo velocity check 1**, **Demo velocity check 2**, and **Demo velocity check 3**. Then send **41000** to **Quick Verify**, description **URGENT: verify your account**. Expected: stopped/rejected, score **95**, margin 25 above block cutoff and 65 above review cutoff; no money moves. The explanation is “This recipient is new to you.” and “No money moved from your wallet.” The primary **Secure my wallet** action requires confirmation and uses the existing freeze endpoint; **Wallet → Unfreeze wallet** is the recovery path. **Contact support** opens configured email or phone and does not claim to create a ticket. This step exceeds 45 seconds because of the three velocity priming transfers plus the blocked attempt. To shorten the live part, do two KSh 10 priming transfers during setup immediately before the run, confirm they are still inside the 10-minute velocity window, then do one KSh 10 transfer and the KSh 41,000 attempt live.
+5. **Close — about 15 seconds.** Show the resulting transaction history and notification resolution. Total expected time is about **3–4 minutes** when the transitions are rehearsed.
 
-The **KSh 43,000** seed balance is intentionally lower than the original KSh 85,000 target. With the required KSh 40,000 hold, it makes the new-payee transfer exceed the 90% drain threshold (score 55, with at least a 10-point margin from both cut-offs). After rejecting the hold, three KSh 10 transfers prime the 10-minute velocity rule; the final KSh 41,000 attempt combines velocity, new beneficiary, and drain for score 95. These scores depend on actual timestamps and history. Reset on the demo day before presenting.
+For safe rehearsal without consuming the seed, run `python ../manage.py rehearse_demo --dry-run` from `fintech/`. To inspect the hold audit rows, run `python ../manage.py show_demo_audit <CASE_REFERENCE>`.
 
-No savings goal is seeded: the savings app has a movement service but no goal-creation service, and the seed must not insert service-owned data directly. The transaction history already supplies recurring-bill and weekly-spend patterns for the assistant.
+## Customer-visible reason mapping
 
-## Customer experience: what is exposed
+One safe sentence is selected from the applicable rule categories. Internal scores, flags, rule names and codes remain internal.
 
-- **Hold response:** HTTP 202; `detail` is **“Your transfer is being reviewed and will complete shortly.”** `transaction.status` is `pending_review`; it appears in the sender's transaction history. The customer transaction serializer supplies only reference, type, direction, counterparty, amount, currency, status, description, and timestamp. The API does not explicitly say “paused”, explain why, or confirm the held money did not reach the recipient. While held, the service debits the sender ledger balance; approval credits the recipient, and rejection refunds the sender.
-- **Block response:** HTTP 403; `detail` is **“We couldn't complete this transfer for security reasons. Contact support if you think this is a mistake.”** and code `transfer_blocked`. It does not include a reason or a report/contact action UI. The sender transaction list records the rejected attempt; there is no ledger movement.
-- Neither response nor customer transaction serializer includes `fraud_score`, `fraud_flags`, rule names, assessment reasons, or the internal risk assessment. The event payloads for `transaction.under_review`, `transaction.blocked`, and `transaction.rejected` contain only reference/status (and the rejection event also has balance).
-- The customer live feed receives a decision event and the notification page can replay events by cursor. The transaction list and balance do not themselves refresh from that event; refresh **Transactions** to show the resolved status/balance.
+| Internal trigger | Customer-facing category sentence |
+|---|---|
+| Single-transfer limit | This transfer is over the single-transfer limit. |
+| Daily transfer limit | This transfer would exceed your daily transfer limit. |
+| New beneficiary | This recipient is new to you. |
+| Amount anomaly | This amount is unusual for your recent activity. |
+| Wallet drain | This transfer would use most of your available balance. |
+| Velocity | There have been several transfer attempts in a short time. |
+| Recent rejections | Several recent transfer attempts could not be completed. |
+| Odd hour | This transfer is being made at an unusual time. |
+| New wallet | This account is new. |
+| Mule fan-in | The recipient account has unusual incoming activity. |
 
-## If something goes wrong
+## Final customer wording
 
-- If records or balances are out of sequence, rerun `scripts/reset_demo.sh` only against the intended demo/dev DB. It flushes and rebuilds the dataset.
-- If the real-time feed does not connect, verify Redis and Daphne, refresh both profiles, and use the backup screen recording. The REST notification replay can recover missed events, but the current analyst queue may need its **Refresh** button.
-- If a scenario lands differently, stop and reset rather than retrying against partially consumed history. `python ../manage.py rehearse_demo --dry-run` checks the current data without persisting its transfer, beneficiary, and review writes or dispatching their outbox callbacks.
-- Suggested narration: “This is a seeded development dataset. The backend makes the transfer decision and records it with the ledger and audit trail; the customer sees only a plain status, while authorized analysts can inspect the underlying assessment.”
+- **Hold (HTTP 202):** Title **“We paused this transfer to protect you”**; a mapped reason sentence; **“KSh {amount} is set aside from your available balance. The recipient has not received it.”**; status **Pending review** and the held amount. The recipient has not received the funds.
+- **Block (HTTP 403):** Title **“This transfer was stopped”**; a mapped reason sentence; **“No money moved from your wallet.”**; primary **Secure my wallet** with a confirmation step, plus secondary **Contact support**. Support links use `SUPPORT_EMAIL` and optional `SUPPORT_PHONE`; a development-only placeholder email is supplied. Contact opens an email/phone app and does not create a ticket.
+- **Approved resolution:** **“Transfer approved”** and **“Your transfer passed review and was sent to the recipient.”**
+- **Rejected resolution:** **“Transfer rejected after review”** and **“The held amount has been returned to your available balance. Nothing was sent to the recipient.”**
+- Customer events contain safe resolution copy. On a live event, the frontend refreshes transaction history and wallet balance without reloading the page. If the socket is unavailable, the customer can recover through REST notification history and a manual refresh.
 
-## Frontend and API gap report
+## Seed and engine notes
 
-| Area | Severity | Current gap | Small suggested fix |
-|---|---|---|---|
-| Hold customer copy/reason | **Blocks demo** | The review banner is generic and has no plain-language reason or explicit reassurance that recipient funds have not arrived. | Add safe, generic copy for `pending_review` and explain that funds are held pending a decision. Keep rule names/score internal. |
-| Block customer next action | **Polish** | The generic stop response says contact support, but the transfer form only renders an error string and offers no report/support action. No reason text is returned. | Add a support/report link and a generic safe explanation to the 403 state. |
-| Customer live decision update | **Blocks demo** | Shell updates activity count from WebSocket events, but Transactions does not refresh its history/balance when a decision arrives. | On matching transaction event, reload wallet and first transaction page (or update that transaction in place). |
-| Analyst new case live | **Blocks demo** | A new case triggers a banner and “Refresh queue”; the case does not appear in the list until that refresh. | Reload the case list when a `fraud.alert.created` event arrives, preserving current filters/page. |
-| Analyst approve/reject/reason | **Working** | Case dialog supports both decisions and requires an investigation reason; API enforces a minimum five characters. | No change needed for this demo. |
-| Analyst audit trail | **Polish** | AuditLog is read-only in Django admin but is absent from the analyst case detail API and dialog. | Add a permission-protected audit list to the case detail and display action, actor, time, and safe metadata. |
-| Reject audit action label | **Polish** | `review_case` builds `case.{decision}d`; the rejected decision is persisted as `case.rejectd`. | Map each decision explicitly to `case.approved` or `case.rejected`. |
-| REST cursor recovery | **Working with limit** | Customer `/api/v1/events/notifications/?after=…` and analyst `/api/v1/fraud/alerts/?after=…` return cursor-based batches. The hook runs catch-up after WebSocket connect, dedupes by ID, and Notifications can load older batches. | Add periodic catch-up or a visible retry if REST catch-up fails while the socket stays open; current catch-up errors are silently ignored. |
+- Wanjiku's final seed balance is **KSh 43,000**, changed from KSh 85,000 so the KSh 40,000 new-recipient hold scores **55** with at least 10 points' margin from both cutoffs. Rejecting the hold restores the balance. The KSh 41,000 final attempt then leaves only KSh 500 available if allowed and combines velocity, new recipient and drain risk for score **95**.
+- The scammer is not a seeded beneficiary. Add **Quick Verify** at the start of Scenario 2 so the beneficiary is new during the send.
+- Transfer descriptions are narrative only; the engine ignores them.
+- The demo-day reset is mandatory because scores and ages depend on dates and rolling windows.
+- The repo contains `apps/` and `fintech/apps/` copies. Both remain in sync for the demo command and backend implementation; neither is deleted by this change.

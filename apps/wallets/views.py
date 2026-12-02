@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from apps.users.models import wallet_access_allowed
 from apps.fraud.events import emit
 from apps.fraud.models import OutboxEvent
+from .customer_messaging import customer_notice
 
 from . import services
 from .models import Beneficiary, Transaction, Wallet, WalletSecurityEvent
@@ -127,12 +128,14 @@ class TransferView(APIView):
 
         txn = result.txn
         if txn.status == Transaction.Status.REJECTED:
+            notice = customer_notice(txn)
             if services.is_limit_breach(txn):
                 code, detail = "limit_exceeded", "This transfer exceeds your transaction limits."
             else:  # never reveal which rule fired
                 code = "transfer_blocked"
-                detail = "We couldn't complete this transfer for security reasons. Contact support if you think this is a mistake."
-            return Response({"detail": detail, "code": code, "reference": txn.reference}, status=403)
+                detail = notice["detail"]
+            return Response({"detail": detail, "code": code, "reference": txn.reference,
+                             "customer_notice": notice}, status=403)
 
         wallet = Wallet.objects.get(user=request.user)
         body = {
@@ -140,7 +143,9 @@ class TransferView(APIView):
             "balance": format(wallet.balance, ".2f"),
         }
         if txn.status == Transaction.Status.PENDING_REVIEW:
-            body["detail"] = "Your transfer is being reviewed and will complete shortly."
+            notice = customer_notice(txn)
+            body["detail"] = notice["detail"]
+            body["customer_notice"] = notice
             http_status = 202
         else:
             http_status = 200 if result.replayed else 201

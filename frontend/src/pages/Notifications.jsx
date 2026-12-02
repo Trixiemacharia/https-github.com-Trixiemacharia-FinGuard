@@ -17,7 +17,8 @@ function EventCard({ event }) {
   const payload = event.payload || {};
   const incoming = event.type === 'transaction.received';
   const title = labels[event.type] || event.type?.replaceAll('.', ' ').replaceAll('_', ' ') || 'Account update';
-  return <article className="event-card"><span className={`event-icon ${incoming ? 'incoming' : ''}`}><Bell size={16} /></span><div className="event-copy"><div className="event-title-row"><strong>{title}</strong>{payload.status && <StatusPill value={payload.status} />}</div><p>{incoming && payload.amount ? `You received ${formatMoney(payload.amount, payload.currency)}.` : payload.reference ? `Transaction ${payload.reference}.` : 'There is an update to your account activity.'}</p><small>{formatWhen(event.at)} · Event {event.id}</small></div>{payload.reference && <Link aria-label={`View transaction history for ${payload.reference}`} to="/transactions"><ArrowRight size={15} /></Link>}</article>;
+  const notice = payload.customer_notice;
+  return <article className="event-card"><span className={`event-icon ${incoming ? 'incoming' : ''}`}><Bell size={16} /></span><div className="event-copy"><div className="event-title-row"><strong>{notice?.title || title}</strong>{notice?.status && <StatusPill value={notice.status} label={notice.status_label} />}{!notice && payload.status && <StatusPill value={payload.status} />}</div><p>{notice ? `${notice.reason} ${notice.detail}` : incoming && payload.amount ? `You received ${formatMoney(payload.amount, payload.currency)}.` : payload.reference ? `Transaction ${payload.reference}.` : 'There is an update to your account activity.'}</p><small>{formatWhen(event.at)} · Event {event.id}</small></div>{payload.reference && <Link aria-label={`View transaction history for ${payload.reference}`} to="/transactions"><ArrowRight size={15} /></Link>}</article>;
 }
 
 export function Notifications() {

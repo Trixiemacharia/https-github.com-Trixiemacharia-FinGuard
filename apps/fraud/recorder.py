@@ -2,6 +2,7 @@
 branch rolls back: the system fails closed and no money moves without a stored assessment.
 """
 from apps.wallets import fraud as rules
+from apps.wallets.customer_messaging import customer_notice
 
 from . import events
 from .models import AuditLog, FraudCase, OutboxEvent, RiskAssessment
@@ -48,17 +49,20 @@ def record_transfer_decision(*, txn, decision):
         notify_completed(txn)
     else:
         event_type = "transaction.under_review" if txn.status == txn.Status.PENDING_REVIEW else "transaction.blocked"
-        # Customers get status only: no score, no rules.
+        # Customers get safe copy only: no score, flags, or rule identifiers.
+        notice = customer_notice(txn)
         events.emit(audience=Aud.CUSTOMER, user_id=txn.sender_wallet.user_id, event_type=event_type,
-                    payload={"reference": txn.reference, "status": txn.status})
+                    payload={"reference": txn.reference, "status": txn.status, "customer_notice": notice})
     return assessment, case
 
 
 def notify_completed(txn):
     """Diagram steps 34-39: sender's balance update, recipient's 'money received'. Queued after COMMIT."""
     sender, receiver = txn.sender_wallet, txn.receiver_wallet
+    notice = customer_notice(txn)
     events.emit(audience=Aud.CUSTOMER, user_id=sender.user_id, event_type="transaction.completed",
-                payload={"reference": txn.reference, "status": txn.status, "balance": format(sender.balance, ".2f")})
+                payload={"reference": txn.reference, "status": txn.status, "balance": format(sender.balance, ".2f"),
+                         "customer_notice": notice})
     events.emit(audience=Aud.CUSTOMER, user_id=receiver.user_id, event_type="transaction.received",
                 payload={"reference": txn.reference, "amount": format(txn.amount, ".2f"),
                          "currency": txn.currency, "balance": format(receiver.balance, ".2f")})

@@ -11,6 +11,13 @@ export function Overview() {
   const [wallet, setWallet] = useState(null); const [transactions, setTransactions] = useState([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const load = useCallback(async () => { setLoading(true); setError(''); try { const [w, t] = await Promise.all([walletApi.get(), walletApi.transactions('?page_size=5')]); setWallet(w.data); setTransactions(t.data.results || []); } catch (e) { setError(e.message); } finally { setLoading(false); } }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const refresh = (event) => {
+      if (['transaction.under_review', 'transaction.blocked', 'transaction.completed', 'transaction.rejected'].includes(event.detail?.type)) load();
+    };
+    window.addEventListener('finguard:customer-event', refresh);
+    return () => window.removeEventListener('finguard:customer-event', refresh);
+  }, [load]);
   return <><PageTitle eyebrow="YOUR FINANCIAL PICTURE" title={`Good to see you ${user?.username || ''}`.trim()} detail="Here’s a clear view of what’s happening with your money." action={<span className="today-label"><Clock3 size={14} /> Account overview</span>} />
     {loading ? <Loading label="Loading your account" /> : error ? <ErrorState error={error} onRetry={load} /> : <>
       <section className="overview-grid">
