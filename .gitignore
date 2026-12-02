@@ -1,5 +1,6 @@
 # Python / backend runtime
 venv/
+finguard-local.sqlite3
 __pycache__/
 *.py[cod]
 .pytest_cache/
